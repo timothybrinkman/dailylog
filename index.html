@@ -105,6 +105,7 @@ body.sheet #back,body.sheet #sheet{display:block}
 #viewer button{position:fixed;top:calc(env(safe-area-inset-top) + 10px);right:10px;width:52px;height:52px;border-radius:50%;border:0;background:rgba(255,255,255,.85);font-size:24px}
 #printArea{display:none}
 .hidden{display:none!important}
+#fSheet.shop .stopOnly{display:none!important}#fSheet.shop #fGrow{grid-template-columns:1fr}#fSheet:not(.shop) .shopOnly{display:none!important}
 @media (min-width:700px){.meters{grid-template-columns:repeat(4,1fr)}.stbtns{grid-template-columns:repeat(4,1fr)}.seg4{grid-template-columns:repeat(4,1fr)}}
 @media print{
  body.printing #hdr,body.printing main,body.printing nav,body.printing #toast,body.printing #sheet,body.printing #back{display:none!important}
@@ -143,7 +144,7 @@ body.sheet #back,body.sheet #sheet{display:block}
 
 <script>
 'use strict';
-const VERSION='1.0.0';
+const VERSION='1.1.0';
 const KEY='dailylog.v1';
 const ST={OFF:{n:'Off Duty',a:'OFF'},SB:{n:'Sleeper',a:'SB'},D:{n:'Driving',a:'DR'},ON:{n:'On Duty',a:'ON'}};
 const ORDER=['OFF','SB','D','ON'];
@@ -175,7 +176,7 @@ const stateOf=loc=>{const m=String(loc||'').match(/,\s*([A-Z]{2})\b/);return m?m
 
 // ---------- storage ----------
 let S;
-function blank(){return{settings:{driver:'',carrier:'',office:'',terminal:'',unit:'',trailer:'',cycle:70,dark:false,lastLoc:'',lastState:'NE',lastPay:'Fuel card',sig:null,setup:false},logs:{},dvirs:[],fuel:[],demo:false,ver:VERSION};}
+function blank(){return{settings:{driver:'',carrier:'',office:'',terminal:'',unit:'',trailer:'',cycle:70,dark:false,lastLoc:'',lastState:'NE',lastPay:'Fuel card',shopLoc:'',sig:null,setup:false},logs:{},dvirs:[],fuel:[],demo:false,ver:VERSION};}
 function load(){let raw=null;try{raw=JSON.parse(localStorage.getItem(KEY));}catch(e){}
  const b=blank();S=Object.assign(b,raw||{});S.settings=Object.assign(blank().settings,(raw&&raw.settings)||{});S.ver=VERSION;}
 let savedT;
@@ -395,45 +396,51 @@ async function compress(file){const url=URL.createObjectURL(file);try{const img=
  const k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));const w=Math.round(img.naturalWidth*k),h=Math.round(img.naturalHeight*k);const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);return c.toDataURL('image/jpeg',0.72);}finally{URL.revokeObjectURL(url);}}
 async function camChange(inp){const f=inp.files&&inp.files[0];inp.value='';if(!f)return;let data;try{data=await compress(f);}catch(e){return toast("Couldn't read that photo");}
  const id='p'+uid();try{await idb.put(id,data);}catch(e){return toast('Could not save photo — storage full?');}
- if(camMode==='new'||!fd||!document.body.classList.contains('sheet')){openFuel({photoIds:[id],fresh:[id]});}else{fd.photoIds.push(id);fd.fresh.push(id);fuelPhotos();}}
+ if(camMode==='new'||camMode==='newshop'||!fd||!document.body.classList.contains('sheet')){openFuel({photoIds:[id],fresh:[id],src:camMode==='newshop'?'shop':'stop'});}else{fd.photoIds.push(id);fd.fresh.push(id);fuelPhotos();}}
 function fuelHTML(){const T=todayStr(),now=new Date();const mon=T.slice(0,7);const fm=S.fuel.filter(f=>f.date.startsWith(mon));
- const gal=fm.reduce((s,f)=>s+num(f.gallons),0),spent=fm.reduce((s,f)=>s+num(f.total)+num(f.defTotal),0),fuelSpent=fm.reduce((s,f)=>s+num(f.total),0);
+ const isShop=f=>f.src==='shop';const gal=fm.reduce((s,f)=>s+num(f.gallons),0),shopGal=fm.filter(isShop).reduce((s,f)=>s+num(f.gallons),0),spent=fm.reduce((s,f)=>s+(isShop(f)?0:num(f.total))+num(f.defTotal),0),fuelSpent=fm.filter(f=>!isShop(f)).reduce((s,f)=>s+num(f.total),0),boughtGal=gal-shopGal;
  const q=Math.floor(now.getMonth()/3),yr=now.getFullYear();const fq=S.fuel.filter(f=>{const d=parseYmd(f.date);return d.getFullYear()===yr&&Math.floor(d.getMonth()/3)===q;});
  const bySt={};fq.forEach(f=>{const k=f.state||'?';bySt[k]=(bySt[k]||0)+num(f.gallons);});
  const mpg=mpgByUnit();const need=S.fuel.filter(f=>!num(f.gallons)).length;
  const list=[...S.fuel].sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
  let h=`<button class="btn big primary" onclick="snapReceipt()" style="margin-bottom:10px">📷 Snap fuel receipt</button>
+ <button class="btn big" onclick="camMode='newshop';$('#cam').click()" style="margin-bottom:10px;min-height:64px;font-size:19px">🛢 Shop fuel slip</button>
  <div class="g2" style="margin-bottom:12px"><button class="btn" onclick="camMode='new';$('#gal').click()">🖼 Pick from photos</button><button class="btn" onclick="openFuel({})">✎ Enter without photo</button></div>`;
  if(need)h+=`<div class="card warn" style="color:#92400e;border-color:#f59e0b">${need} receipt${need>1?'s need':' needs'} gallons/total filled in. Look for the yellow tag below.</div>`;
- h+=`<div class="card"><h3>This month</h3><div class="stats"><div><b>${gal.toFixed(1)}</b><span>gallons</span></div><div><b>${money(spent)}</b><span>spent</span></div><div><b>${gal?'$'+(fuelSpent/gal).toFixed(3):'—'}</b><span>avg $/gal</span></div></div>
+ h+=`<div class="card"><h3>This month</h3><div class="stats"><div><b>${gal.toFixed(1)}</b><span>gallons</span></div><div><b>${money(spent)}</b><span>spent</span></div><div><b>${boughtGal?'$'+(fuelSpent/boughtGal).toFixed(3):'—'}</b><span>avg $/gal (bought)</span></div></div>${shopGal?`<div class="tiny mut" style="margin-top:8px">Includes ${shopGal.toFixed(1)} gal from the shop tank (no cost).</div>`:''}
  ${Object.keys(mpg).length?`<table class="t" style="margin-top:10px"><tr><th>Truck</th><th>Miles</th><th>MPG</th></tr>${Object.entries(mpg).map(([u,v])=>`<tr><td>${esc(u)}</td><td>${Math.round(v.mi).toLocaleString()}</td><td><b>${v.mpg.toFixed(2)}</b></td></tr>`).join('')}</table><div class="tiny mut">MPG uses odometer readings between fill-ups.</div>`:''}</div>`;
  h+=`<div class="card"><h3>Gallons by state — Q${q+1} ${yr} (IFTA)</h3>${Object.keys(bySt).length?`<table class="t">${Object.entries(bySt).sort().map(([s,g])=>`<tr><td>${esc(s)}</td><td>${g.toFixed(1)} gal</td></tr>`).join('')}</table>`:'<div class="mut tiny">No fuel this quarter yet.</div>'}</div>`;
- h+=`<div class="card"><div class="ch"><h3>Receipts</h3><button class="btn sm" onclick="csvFuel()">Export CSV</button></div>${list.length?`<div class="list">${list.slice(0,80).map(f=>`<div class="it" onclick="openFuel({id:'${f.id}'})">${f.photoIds.length?`<img class="thumb" data-pid="${f.photoIds[0]}" alt="">`:'<div class="thumb"></div>'}<div class="tx"><b>${esc(fmtShort(f.date))} · ${esc(f.loc||f.vendor||'—')}</b><span>${num(f.gallons)?num(f.gallons).toFixed(1)+' gal · ':''}${num(f.total)?money(num(f.total))+' · ':''}${esc(f.unit||'')}${f.state?' · '+esc(f.state):''}</span></div>${!num(f.gallons)?'<span class="badge todo">Fill in</span>':''}</div>`).join('')}</div>`:'<div class="mut">No receipts yet. Tap “Snap fuel receipt” at the pump.</div>'}</div>`;
+ h+=`<div class="card"><div class="ch"><h3>Receipts</h3><button class="btn sm" onclick="csvFuel()">Export CSV</button></div>${list.length?`<div class="list">${list.slice(0,80).map(f=>`<div class="it" onclick="openFuel({id:'${f.id}'})">${f.photoIds.length?`<img class="thumb" data-pid="${f.photoIds[0]}" alt="">`:'<div class="thumb"></div>'}<div class="tx"><b>${esc(fmtShort(f.date))} · ${f.src==='shop'?'Shop tank':esc(f.loc||f.vendor||'—')}</b><span>${num(f.gallons)?num(f.gallons).toFixed(1)+' gal · ':''}${num(f.total)?money(num(f.total))+' · ':''}${esc(f.unit||'')}${f.state?' · '+esc(f.state):''}</span></div>${!num(f.gallons)?'<span class="badge todo">Fill in</span>':f.src==='shop'?'<span class="badge fix">Shop</span>':''}</div>`).join('')}</div>`:'<div class="mut">No receipts yet. Tap “Snap fuel receipt” at the pump.</div>'}</div>`;
  return h;}
 function mpgByUnit(){const by={};S.fuel.filter(f=>num(f.odo)&&f.unit).forEach(f=>(by[f.unit]=by[f.unit]||[]).push(f));const out={};
  for(const[u,arr]of Object.entries(by)){arr.sort((a,b)=>num(a.odo)-num(b.odo));let mi=0,g=0;for(let i=1;i<arr.length;i++){const d=num(arr[i].odo)-num(arr[i-1].odo);if(d>0&&d<3000&&num(arr[i].gallons)){mi+=d;g+=num(arr[i].gallons);}}if(g)out[u]={mi,mpg:mi/g};}return out;}
 function openFuel(o){const ex=o.id?S.fuel.find(f=>f.id===o.id):null;
- fd=ex?{...JSON.parse(JSON.stringify(ex)),fresh:[],removed:[]}:{id:null,date:todayStr(),time:min2hm(nowMin()),unit:S.settings.unit,odo:'',loc:S.settings.lastLoc||'',state:stateOf(S.settings.lastLoc)||S.settings.lastState||'NE',vendor:'',gallons:'',ppg:'',total:'',defGal:'',defTotal:'',pay:S.settings.lastPay||'Fuel card',notes:'',photoIds:o.photoIds||[],fresh:o.fresh||[],removed:[]};
+ const shopLoc=S.settings.shopLoc||S.settings.terminal||'Columbus, NE';const src0=ex?(ex.src||'stop'):(o.src||'stop');
+ fd=ex?{...JSON.parse(JSON.stringify(ex)),src:src0,fresh:[],removed:[]}:{id:null,src:src0,date:todayStr(),time:min2hm(nowMin()),unit:S.settings.unit,odo:'',loc:src0==='shop'?shopLoc:(S.settings.lastLoc||''),state:stateOf(src0==='shop'?shopLoc:S.settings.lastLoc)||S.settings.lastState||'NE',vendor:'',gallons:'',ppg:'',total:'',defGal:'',defTotal:'',pay:S.settings.lastPay||'Fuel card',notes:'',photoIds:o.photoIds||[],fresh:o.fresh||[],removed:[]};
  totTouched=!!(ex&&ex.total);
- openSheet(`<h2>${ex?'Fuel receipt':'New fuel receipt'}</h2>
+ openSheet(`<div id="fSheet" class="${fd.src==='shop'?'shop':''}"><h2>${ex?'Fuel':'New fuel'}</h2>
+ <div class="seg4" style="grid-template-columns:1fr 1fr;margin-bottom:10px"><button class="segb ${fd.src!=='shop'?'on':''}" data-src="stop" onclick="fSrc('stop')">⛽ Truck stop</button><button class="segb ${fd.src==='shop'?'on':''}" data-src="shop" onclick="fSrc('shop')">🛢 Shop tank</button></div>
+ <div class="shopOnly tiny mut" style="margin-bottom:6px">Shop fuel: just gallons, truck # and odometer. No price needed.</div>
  <div id="fPh" class="phstrip"></div>
  <div class="g2" style="margin-top:8px"><button class="btn sm" onclick="camMode='add';$('#cam').click()">📷 Add photo</button><button class="btn sm" onclick="camMode='add';$('#gal').click()">🖼 From photos</button></div>
- <div class="g3"><label>Gallons<input id="fG" inputmode="decimal" value="${esc(fd.gallons)}" oninput="fCalc('g')"></label><label>$ / gal<input id="fP" inputmode="decimal" value="${esc(fd.ppg)}" oninput="fCalc('p')"></label><label>Fuel total $<input id="fTot" inputmode="decimal" value="${esc(fd.total)}" oninput="fCalc('t')"></label></div>
+ <div class="g3" id="fGrow"><label>Gallons<input id="fG" inputmode="decimal" value="${esc(fd.gallons)}" oninput="fCalc('g')"></label><label class="stopOnly">$ / gal<input id="fP" inputmode="decimal" value="${esc(fd.ppg)}" oninput="fCalc('p')"></label><label class="stopOnly">Fuel total $<input id="fTot" inputmode="decimal" value="${esc(fd.total)}" oninput="fCalc('t')"></label></div>
  <div class="g2"><label>Truck #<input id="fU" value="${esc(fd.unit)}"></label><label>Odometer<input id="fO" inputmode="numeric" value="${esc(fd.odo)}"></label></div>
  <label>Where (town, state)</label><div class="row"><input id="fL" list="flocs" value="${esc(fd.loc)}" placeholder="Columbus, NE" onchange="const s=stateOf(this.value);if(s)$('#fS').value=s"><button class="btn sm" onclick="gpsFill('fL','fS')">📍 GPS</button></div>
  <datalist id="flocs">${recentLocs().map(l=>`<option value="${esc(l)}">`).join('')}</datalist>
- <div class="g2"><label>State (IFTA)<select id="fS">${STATES.map(s=>`<option ${s===fd.state?'selected':''}>${s}</option>`).join('')}</select></label><label>Station<input id="fV" value="${esc(fd.vendor)}" placeholder="Truck stop name"></label></div>
+ <div class="g2"><label>State (IFTA)<select id="fS">${STATES.map(s=>`<option ${s===fd.state?'selected':''}>${s}</option>`).join('')}</select></label><label class="stopOnly">Station<input id="fV" value="${esc(fd.vendor)}" placeholder="Truck stop name"></label></div>
  <div class="g2"><label>Date<input type="date" id="fD" value="${fd.date}" max="${todayStr()}"></label><label>Time<input type="time" id="fT" value="${fd.time}"></label></div>
  <div class="g2"><label>DEF gallons<input id="fDG" inputmode="decimal" value="${esc(fd.defGal)}"></label><label>DEF total $<input id="fDT" inputmode="decimal" value="${esc(fd.defTotal)}"></label></div>
- <label>Paid with</label><div class="chips">${PAY.map(p=>`<button class="chip ${fd.pay===p?'on':''}" onclick="fPay(this)">${p}</button>`).join('')}</div>
+ <div class="stopOnly"><label>Paid with</label><div class="chips" id="fPayC">${PAY.map(p=>`<button class="chip ${fd.pay===p?'on':''}" onclick="fPay(this)">${p}</button>`).join('')}</div></div>
  <label>Notes<input id="fN" value="${esc(fd.notes)}" placeholder="Reefer, split fill, etc."></label>
  <div class="tiny mut" style="margin-top:8px">In a hurry? Save with just the photo and fill in the numbers later.</div>
- <div class="actions">${ex?'<button class="btn danger" onclick="delFuel()">Delete</button>':''}<button class="btn" onclick="closeSheet(true)">Cancel</button><button class="btn primary" onclick="saveFuel()">Save</button></div>`,
+ <div class="actions">${ex?'<button class="btn danger" onclick="delFuel()">Delete</button>':''}<button class="btn" onclick="closeSheet(true)">Cancel</button><button class="btn primary" onclick="saveFuel()">Save</button></div></div>`,
  ()=>fuelPhotos(),()=>{fd.fresh.forEach(id=>idb.del(id));});}
 function fuelPhotos(){const el=$('#fPh');if(!el)return;el.innerHTML=fd.photoIds.length?fd.photoIds.map(id=>`<div class="ph"><img data-pid="${id}" alt="Receipt" onclick="viewPhoto('${id}')"><button onclick="fRmPhoto('${id}')" aria-label="Remove photo">✕</button></div>`).join(''):'<div class="mut tiny">No photo yet.</div>';
  el.querySelectorAll('img[data-pid]').forEach(async im=>{const d=await idb.get(im.dataset.pid);if(d)im.src=d;});}
 function fRmPhoto(id){fd.photoIds=fd.photoIds.filter(x=>x!==id);if(fd.fresh.includes(id)){fd.fresh=fd.fresh.filter(x=>x!==id);idb.del(id);}else fd.removed.push(id);fuelPhotos();}
-function fPay(b){fd.pay=b.textContent;document.querySelectorAll('#sheet .chips .chip').forEach(c=>c.classList.toggle('on',c===b));}
+function fSrc(k){const was=fd.src;fd.src=k;$('#fSheet').classList.toggle('shop',k==='shop');document.querySelectorAll('#fSheet [data-src]').forEach(b=>b.classList.toggle('on',b.dataset.src===k));
+ if(k==='shop'&&was!=='shop'&&!fd.id){const l=S.settings.shopLoc||S.settings.terminal||'Columbus, NE';$('#fL').value=l;const st=stateOf(l);if(st)$('#fS').value=st;}}
+function fPay(b){fd.pay=b.textContent;document.querySelectorAll('#fPayC .chip').forEach(c=>c.classList.toggle('on',c===b));}
 function fCalc(w){const g=num($('#fG').value),p=num($('#fP').value),t=num($('#fTot').value);
  if(w==='t'){totTouched=!!$('#fTot').value;if(g&&t)$('#fP').value=(t/g).toFixed(3);}
  else if(!totTouched||w==='p'&&!t){if(g&&p)$('#fTot').value=(g*p).toFixed(2);}
@@ -441,10 +448,11 @@ function fCalc(w){const g=num($('#fG').value),p=num($('#fP').value),t=num($('#fT
 function saveFuel(){const v=id=>$('#'+id).value.trim();
  Object.assign(fd,{gallons:v('fG'),ppg:v('fP'),total:v('fTot'),unit:v('fU'),odo:v('fO'),loc:v('fL'),state:v('fS'),vendor:v('fV'),date:v('fD')||todayStr(),time:v('fT'),defGal:v('fDG'),defTotal:v('fDT'),notes:v('fN')});
  if(!fd.photoIds.length&&!num(fd.gallons)&&!num(fd.total))return toast('Add a photo or the gallons first');
+ if(fd.src==='shop'){fd.ppg='';fd.total='';fd.vendor='Shop tank';fd.pay='Shop tank';}
  fd.removed.forEach(id=>idb.del(id));const rec={...fd};delete rec.fresh;delete rec.removed;
  if(!rec.id){rec.id=uid();S.fuel.push(rec);}else{const i=S.fuel.findIndex(x=>x.id===rec.id);S.fuel[i]=rec;}
- if(rec.unit)S.settings.unit=rec.unit;if(rec.state)S.settings.lastState=rec.state;S.settings.lastPay=rec.pay;if(rec.loc)S.settings.lastLoc=rec.loc;
- fd.fresh=[];save();closeSheet();if(view!=='fuel')view='fuel';render();toast(num(rec.gallons)?'Fuel saved':'Receipt saved — fill in gallons later');}
+ if(rec.unit)S.settings.unit=rec.unit;if(rec.state)S.settings.lastState=rec.state;if(rec.src==='shop'){if(rec.loc)S.settings.shopLoc=rec.loc;}else{S.settings.lastPay=rec.pay;if(rec.loc)S.settings.lastLoc=rec.loc;}
+ fd.fresh=[];save();closeSheet();if(view!=='fuel')view='fuel';render();toast(num(rec.gallons)?(rec.src==='shop'?'Shop fuel saved':'Fuel saved'):'Receipt saved — fill in gallons later');}
 function delFuel(){const i=S.fuel.findIndex(x=>x.id===fd.id);const[gone]=S.fuel.splice(i,1);fd.fresh.forEach(id=>idb.del(id));save();closeSheet();render();
  const t=setTimeout(()=>gone.photoIds.forEach(id=>idb.del(id)),6500);toast('Receipt deleted','Undo',()=>{clearTimeout(t);S.fuel.push(gone);save();render();});}
 
@@ -495,8 +503,8 @@ const csv=rows=>rows.map(r=>r.map(csvCell).join(',')).join('\r\n');
 function csvLogs(){const rows=[['Date','Driver','Units','Miles driving','Total mileage','Odo start','Odo end','Off duty hrs','Sleeper hrs','Driving hrs','On duty hrs','On duty total (D+ON)','B/L','Shipper','Signed','Changes']];
  Object.keys(S.logs).sort().forEach(d=>{const L=S.logs[d],t=totals(d),h=m=>(m/60).toFixed(2);rows.push([d,S.settings.driver,L.units,L.miles,L.mileage,L.odoStart,L.odoEnd,h(t.OFF),h(t.SB),h(t.D),h(t.ON),h(t.D+t.ON),L.bl,L.shipper,L.sig?'Yes':'No',dayEvents(d).map(e=>`${fmtClock(e.t)} ${ST[e.s].a} ${e.loc}${e.note?' ('+e.note+')':''}`).join(' | ')]);});
  share(new Blob([csv(rows)],{type:'text/csv'}),`daily-logs-${todayStr()}.csv`);}
-function csvFuel(){const rows=[['Date','Time','Truck','Odometer','Location','State','Station','Gallons','$/gal','Fuel total','DEF gal','DEF total','Paid with','Photos','Notes']];
- [...S.fuel].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).forEach(f=>rows.push([f.date,f.time,f.unit,f.odo,f.loc,f.state,f.vendor,f.gallons,f.ppg,f.total,f.defGal,f.defTotal,f.pay,f.photoIds.length,f.notes]));
+function csvFuel(){const rows=[['Date','Time','Source','Truck','Odometer','Location','State','Station','Gallons','$/gal','Fuel total','DEF gal','DEF total','Paid with','Photos','Notes']];
+ [...S.fuel].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).forEach(f=>rows.push([f.date,f.time,f.src==='shop'?'Shop tank':'Truck stop',f.unit,f.odo,f.loc,f.state,f.vendor,f.gallons,f.ppg,f.total,f.defGal,f.defTotal,f.pay,f.photoIds.length,f.notes]));
  share(new Blob([csv(rows)],{type:'text/csv'}),`fuel-${todayStr()}.csv`);}
 function csvDvir(){const rows=[['Date','Time','Type','Truck','Trailer','Odometer','Defects','Notes','Mechanic status','Mechanic','Mechanic date']];
  [...S.dvirs].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).forEach(x=>rows.push([x.date,x.time,x.type==='Pre'?'Pre-trip':'Post-trip',x.unit,x.trailer,x.odo,x.defects.join('; ')||'None',x.notes,x.defects.length?(x.mech==='fixed'?'Corrected':x.mech==='ok'?'Need not be corrected':'OPEN'):'',x.mechName,x.mechDate]));
