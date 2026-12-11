@@ -144,7 +144,7 @@ body.sheet #back,body.sheet #sheet{display:block}
 
 <script>
 'use strict';
-const VERSION='1.1.0';
+const VERSION='1.2.0';
 const KEY='dailylog.v1';
 const ST={OFF:{n:'Off Duty',a:'OFF'},SB:{n:'Sleeper',a:'SB'},D:{n:'Driving',a:'DR'},ON:{n:'On Duty',a:'ON'}};
 const ORDER=['OFF','SB','D','ON'];
@@ -303,6 +303,7 @@ function logHTML(){const d=curDate,T=todayStr(),isT=d===T;const L=S.logs[d];cons
  <div class="tot4">${ORDER.map(k=>`<div class="st-${k}"><span class="dot"></span>${ST[k].n}<b>${fmtDur(t[k])}</b></div>`).join('')}</div><div class="tiny mut" style="margin-top:6px">Tip: tap a spot on the grid to add a change at that time.</div></div>`;
  h+=`<div class="card"><h3>Remarks — where &amp; when</h3><div class="rlist">${ev.map(e=>`<div class="rrow ${e.carry?'carry':''}" ${e.carry?'':`onclick="editChange('${e.id}')"`}><span class="rt">${fmtClock(e.t)}</span><span class="pill st-${e.s}">${ST[e.s].a}</span><span class="rl">${esc(e.loc||'—')}${e.note?`<small>${esc(e.note)}</small>`:''}${e.carry?'<small>Carried over from the day before</small>':''}</span></div>`).join('')}</div>
  <button class="btn wide" onclick="openChange({})">+ Add / fix a change</button></div>`;
+ h+=legsHTML(d);
  const V=L||getLogPreview(d);
  h+=`<div class="card"><h3>Trip details</h3>${fld('Truck / trailer #s (list each unit)','units',V.units)}
  <div class="g2">${fld('Odometer start','odoStart',V.odoStart,1)}${fld('Odometer end','odoEnd',V.odoEnd,1)}</div>
@@ -350,6 +351,38 @@ function openCertify(){const has=!!S.settings.sig;openSheet(`<h2>Sign ${esc(fmtL
  <label class="chk"><input type="checkbox" id="cSave" ${has?'':'checked'}> Save as my signature for next time</label>
  <div class="actions"><button class="btn" onclick="closeSheet(true)">Cancel</button><button class="btn primary" onclick="doCertify()">Sign</button></div>`,()=>{cPad=makePad($('#cSig'),S.settings.sig);});}
 function doCertify(){const sig=cPad.get();if(!sig)return toast('Sign in the white box first');const L=getLog(curDate,true);L.sig=sig;L.certAt=new Date().toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'});L.editedAfter=false;if($('#cSave').checked)S.settings.sig=sig;save();closeSheet();render();toast('Log signed');}
+
+// ---------- STATE MILES (IFTA) ----------
+const legMiles=l=>{const a=num(l.a),b=num(l.b);return a&&b&&b>a?b-a:0;};
+const fmtOdo=v=>v?Math.round(num(v)).toLocaleString():'';
+function allLegs(){const out=[];Object.keys(S.logs).sort().forEach(d=>(S.logs[d].legs||[]).forEach(l=>out.push({...l,date:d})));return out;}
+function recentStates(){const set=new Set();allLegs().reverse().forEach(l=>set.add(l.st));['NE','IA'].forEach(x=>set.add(x));return[...set].slice(0,6);}
+function legsHTML(d){const L=S.logs[d];const legs=(L&&L.legs)||[];const by={};legs.forEach(l=>by[l.st]=(by[l.st]||0)+legMiles(l));const open=legs.length&&!legs[legs.length-1].b;
+ return `<div class="card"><div class="ch"><h3>Miles by state (IFTA)</h3></div>
+ ${Object.keys(by).length?`<div class="stats" style="grid-template-columns:repeat(${Math.min(3,Object.keys(by).length)},1fr);margin-bottom:6px">${Object.entries(by).map(([st,m])=>`<div><b>${m.toLocaleString()}</b><span>${esc(st)} miles</span></div>`).join('')}</div>`:''}
+ ${legs.length?`<div class="list">${legs.map(l=>`<div class="it" onclick="openLeg('${l.id}')"><span class="pill" style="--c:var(--red)">${esc(l.st)}</span><div class="tx"><b>${fmtOdo(l.a)||'?'} → ${fmtOdo(l.b)||'…'}</b><span>${esc(l.unit||'')}${l.hwy?' · '+esc(l.hwy):''}</span></div>${l.b?`<b>${legMiles(l).toLocaleString()} mi</b>`:'<span class="badge todo">In this state</span>'}</div>`).join('')}</div>`:'<div class="mut tiny">Tap “Start miles” with your odometer when you head out, then “Crossed state line” at each border.</div>'}
+ <div class="g2" style="margin-top:10px"><button class="btn ${legs.length?'primary':''}" onclick="openLeg()">${legs.length?'Crossed state line':'+ Start miles'}</button>${open?'<button class="btn" onclick="openLeg(\''+legs[legs.length-1].id+'\',true)">End of day</button>':''}</div></div>`;}
+let lg=null;
+function openLeg(id,ending){const L=getLog(curDate,true);L.legs=L.legs||[];const ex=id?L.legs.find(x=>x.id===id):null;const prev=L.legs[L.legs.length-1];
+ const before=allLegs().filter(l=>l.date<curDate).pop();const rs=recentStates();
+ lg=ex?{...ex}:{id:null,st:prev?(rs.find(x=>x!==prev.st)||'IA'):(before?before.st:S.settings.lastState||'NE'),a:prev?(prev.b||''):(L.odoStart||''),b:'',unit:prev?prev.unit:(S.settings.unit||''),hwy:prev?prev.hwy:''};
+ const crossing=!ex&&prev;
+ openSheet(`<h2>${ex?(ending?'End of day':'Edit state miles'):crossing?'Crossed state line':'Start miles'}</h2>
+ <label>${crossing?'Now in which state?':'State'}</label><div class="chips" id="lgSt">${rs.map(x=>`<button class="chip ${lg.st===x?'on':''}" onclick="lgSet('${x}')">${x}</button>`).join('')}<select id="lgOther" onchange="if(this.value)lgSet(this.value)" style="width:auto;min-height:48px;margin:0;padding:0 10px"><option value="">Other…</option>${STATES.filter(x=>!rs.includes(x)).map(x=>`<option>${x}</option>`).join('')}</select></div>
+ <div class="g2"><label>${crossing?'Odometer at state line':'Odometer start'}<input id="lgA" inputmode="numeric" value="${esc(lg.a)}"></label><label>Odometer end <span class="mut">(when you leave)</span><input id="lgB" inputmode="numeric" value="${esc(lg.b)}"></label></div>
+ ${crossing&&!prev.b?`<div class="tiny mut" style="margin-top:6px">This also closes your ${esc(prev.st)} miles at the state-line odometer.</div>`:''}
+ <div class="g2"><label>Truck #<input id="lgU" value="${esc(lg.unit)}"></label><label>Highways<input id="lgH" value="${esc(lg.hwy)}" placeholder="US-30, I-29"></label></div>
+ <div class="actions">${ex?'<button class="btn danger" onclick="delLeg()">Delete</button>':''}<button class="btn" onclick="closeSheet(true)">Cancel</button><button class="btn primary" onclick="saveLeg()">Save</button></div>`,()=>{const el=$(ending?'#lgB':'#lgA');if(el&&!el.value)el.focus();});}
+function lgSet(x){lg.st=x;let hit=false;document.querySelectorAll('#lgSt .chip').forEach(c=>{const on=c.textContent===x;c.classList.toggle('on',on);if(on)hit=true;});const o=$('#lgOther');if(o)o.value=hit?'':x;}
+function saveLeg(){const a=$('#lgA').value.trim(),b=$('#lgB').value.trim();if(!num(a))return toast('Enter the odometer');if(b&&num(b)<=num(a))return toast('End odometer must be higher than start');
+ const L=getLog(curDate,true);L.legs=L.legs||[];Object.assign(lg,{a,b,unit:$('#lgU').value.trim(),hwy:$('#lgH').value.trim()});
+ if(lg.id){const i=L.legs.findIndex(x=>x.id===lg.id);L.legs[i]=lg;}else{const prev=L.legs[L.legs.length-1];if(prev&&!prev.b&&num(a)>num(prev.a))prev.b=a;lg.id=uid();L.legs.push(lg);}
+ S.settings.lastState=lg.st;if(lg.unit)S.settings.unit=lg.unit;markEdited(L);save();closeSheet();render();toast(lg.b?`${lg.st}: ${legMiles(lg).toLocaleString()} mi`:`Now in ${lg.st}`);}
+function delLeg(){const L=S.logs[curDate];const i=L.legs.findIndex(x=>x.id===lg.id);const[gone]=L.legs.splice(i,1);markEdited(L);save();closeSheet();render();toast('State miles deleted','Undo',()=>{L.legs.splice(i,0,gone);save();render();});}
+function csvIfta(){const rows=[['Date','Truck','State','Highways','Begin odometer','End odometer','Miles']];const tot={};
+ allLegs().forEach(l=>{const m=legMiles(l);tot[l.st]=(tot[l.st]||0)+m;rows.push([l.date,l.unit,l.st,l.hwy,l.a,l.b,l.b?m:'open']);});
+ rows.push([]);rows.push(['','','Totals by state']);Object.entries(tot).sort().forEach(([st,m])=>rows.push(['','',st,'','','',m]));
+ share(new Blob([csv(rows)],{type:'text/csv'}),`ifta-state-miles-${todayStr()}.csv`);}
 
 // ---------- DVIR ----------
 function dvItem(x){const b=!x.defects.length?'<span class="badge ok">No defects</span>':x.mech?`<span class="badge fix">${x.mech==='fixed'?'Corrected':'OK to run'}</span>`:'<span class="badge bad">Defects</span>';
@@ -400,7 +433,9 @@ async function camChange(inp){const f=inp.files&&inp.files[0];inp.value='';if(!f
 function fuelHTML(){const T=todayStr(),now=new Date();const mon=T.slice(0,7);const fm=S.fuel.filter(f=>f.date.startsWith(mon));
  const isShop=f=>f.src==='shop';const gal=fm.reduce((s,f)=>s+num(f.gallons),0),shopGal=fm.filter(isShop).reduce((s,f)=>s+num(f.gallons),0),spent=fm.reduce((s,f)=>s+(isShop(f)?0:num(f.total))+num(f.defTotal),0),fuelSpent=fm.filter(f=>!isShop(f)).reduce((s,f)=>s+num(f.total),0),boughtGal=gal-shopGal;
  const q=Math.floor(now.getMonth()/3),yr=now.getFullYear();const fq=S.fuel.filter(f=>{const d=parseYmd(f.date);return d.getFullYear()===yr&&Math.floor(d.getMonth()/3)===q;});
- const bySt={};fq.forEach(f=>{const k=f.state||'?';bySt[k]=(bySt[k]||0)+num(f.gallons);});
+ const bySt={},miSt={};fq.forEach(f=>{const k=f.state||'?';bySt[k]=(bySt[k]||0)+num(f.gallons);});
+ allLegs().filter(l=>{const d=parseYmd(l.date);return d.getFullYear()===yr&&Math.floor(d.getMonth()/3)===q;}).forEach(l=>{miSt[l.st]=(miSt[l.st]||0)+legMiles(l);});
+ const stAll=[...new Set([...Object.keys(bySt),...Object.keys(miSt)])].sort();
  const mpg=mpgByUnit();const need=S.fuel.filter(f=>!num(f.gallons)).length;
  const list=[...S.fuel].sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
  let h=`<button class="btn big primary" onclick="snapReceipt()" style="margin-bottom:10px">📷 Snap fuel receipt</button>
@@ -409,7 +444,7 @@ function fuelHTML(){const T=todayStr(),now=new Date();const mon=T.slice(0,7);con
  if(need)h+=`<div class="card warn" style="color:#92400e;border-color:#f59e0b">${need} receipt${need>1?'s need':' needs'} gallons/total filled in. Look for the yellow tag below.</div>`;
  h+=`<div class="card"><h3>This month</h3><div class="stats"><div><b>${gal.toFixed(1)}</b><span>gallons</span></div><div><b>${money(spent)}</b><span>spent</span></div><div><b>${boughtGal?'$'+(fuelSpent/boughtGal).toFixed(3):'—'}</b><span>avg $/gal (bought)</span></div></div>${shopGal?`<div class="tiny mut" style="margin-top:8px">Includes ${shopGal.toFixed(1)} gal from the shop tank (no cost).</div>`:''}
  ${Object.keys(mpg).length?`<table class="t" style="margin-top:10px"><tr><th>Truck</th><th>Miles</th><th>MPG</th></tr>${Object.entries(mpg).map(([u,v])=>`<tr><td>${esc(u)}</td><td>${Math.round(v.mi).toLocaleString()}</td><td><b>${v.mpg.toFixed(2)}</b></td></tr>`).join('')}</table><div class="tiny mut">MPG uses odometer readings between fill-ups.</div>`:''}</div>`;
- h+=`<div class="card"><h3>Gallons by state — Q${q+1} ${yr} (IFTA)</h3>${Object.keys(bySt).length?`<table class="t">${Object.entries(bySt).sort().map(([s,g])=>`<tr><td>${esc(s)}</td><td>${g.toFixed(1)} gal</td></tr>`).join('')}</table>`:'<div class="mut tiny">No fuel this quarter yet.</div>'}</div>`;
+ h+=`<div class="card"><div class="ch"><h3>IFTA — Q${q+1} ${yr}</h3><button class="btn sm" onclick="csvIfta()">Trip sheet CSV</button></div>${stAll.length?`<table class="t"><tr><th>State</th><th>Miles</th><th>Gallons</th></tr>${stAll.map(st=>`<tr><td>${esc(st)}</td><td>${(miSt[st]||0).toLocaleString()}</td><td>${(bySt[st]||0).toFixed(1)}</td></tr>`).join('')}</table><div class="tiny mut">Miles come from “Miles by state” on the Log tab.</div>`:'<div class="mut tiny">No miles or fuel this quarter yet.</div>'}</div>`;
  h+=`<div class="card"><div class="ch"><h3>Receipts</h3><button class="btn sm" onclick="csvFuel()">Export CSV</button></div>${list.length?`<div class="list">${list.slice(0,80).map(f=>`<div class="it" onclick="openFuel({id:'${f.id}'})">${f.photoIds.length?`<img class="thumb" data-pid="${f.photoIds[0]}" alt="">`:'<div class="thumb"></div>'}<div class="tx"><b>${esc(fmtShort(f.date))} · ${f.src==='shop'?'Shop tank':esc(f.loc||f.vendor||'—')}</b><span>${num(f.gallons)?num(f.gallons).toFixed(1)+' gal · ':''}${num(f.total)?money(num(f.total))+' · ':''}${esc(f.unit||'')}${f.state?' · '+esc(f.state):''}</span></div>${!num(f.gallons)?'<span class="badge todo">Fill in</span>':f.src==='shop'?'<span class="badge fix">Shop</span>':''}</div>`).join('')}</div>`:'<div class="mut">No receipts yet. Tap “Snap fuel receipt” at the pump.</div>'}</div>`;
  return h;}
 function mpgByUnit(){const by={};S.fuel.filter(f=>num(f.odo)&&f.unit).forEach(f=>(by[f.unit]=by[f.unit]||[]).push(f));const out={};
@@ -469,7 +504,7 @@ function moreHTML(){const s=S.settings;return `
  <label>Day<input type="date" id="pDay" value="${curDate}" max="${todayStr()}"></label>
  <button class="btn wide" onclick="printDays([$('#pDay').value])">Print that day</button>
  <button class="btn primary wide" onclick="printDays([...Array(8)].map((_,i)=>addDays(todayStr(),-7+i)))">Today + last 7 days</button></div>
- <div class="card"><h3>Export for the office</h3><div class="g2"><button class="btn" onclick="csvLogs()">Logs CSV</button><button class="btn" onclick="csvFuel()">Fuel CSV</button></div><button class="btn wide" onclick="csvDvir()">Inspections CSV</button></div>
+ <div class="card"><h3>Export for the office</h3><div class="g2"><button class="btn" onclick="csvLogs()">Logs CSV</button><button class="btn" onclick="csvFuel()">Fuel CSV</button></div><div class="g2" style="margin-top:10px"><button class="btn" onclick="csvDvir()">Inspections CSV</button><button class="btn" onclick="csvIfta()">IFTA state miles CSV</button></div></div>
  <div class="card"><h3>Backup</h3><div class="mut tiny">Everything lives on this phone. Make a backup now and then (includes receipt photos).</div>
  <div class="g2" style="margin-top:8px"><button class="btn" onclick="backup()">Save backup</button><button class="btn" onclick="$('#restoreIn').click()">Restore backup</button></div></div>
  <div class="card"><h3>Demo</h3>${S.demo?`<div class="mut tiny">Demo data is loaded.</div><button class="btn primary wide" onclick="clearAll(true)">Clear demo data &amp; start fresh</button>`:`<div class="mut tiny">Loads 3 sample days, inspections and receipts for showing the app. Only works on an empty app.</div><button class="btn wide" onclick="loadDemo()">Load demo data</button>`}</div>
@@ -484,6 +519,7 @@ function printPage(d){const L=S.logs[d]||{};const s=S.settings;const ev=dayEvent
  ${gridSVG(d,true)}
  <div class="sec">REMARKS — place reported, released, and each change of duty status</div>
  <table><tr><th>Time</th><th>Status</th><th>Location</th><th>Note</th></tr>${ev.map(e=>`<tr><td>${fmtClock(e.t)}</td><td>${ST[e.s].n}</td><td>${esc(e.loc)}</td><td>${esc(e.note)}${e.carry?'(carried over)':''}</td></tr>`).join('')}</table>
+ ${(L.legs||[]).length?`<div class="sec">MILES BY STATE (IFTA)</div><table><tr><th>State</th><th>Truck</th><th>Highways</th><th>Begin odometer</th><th>End odometer</th><th>Miles</th></tr>${L.legs.map(l=>`<tr><td>${esc(l.st)}</td><td>${esc(l.unit)}</td><td>${esc(l.hwy)}</td><td>${esc(fmtOdo(l.a))}</td><td>${esc(fmtOdo(l.b))}</td><td>${l.b?legMiles(l):''}</td></tr>`).join('')}</table>`:''}
  <div class="hd">${f('Shipping documents — B/L or manifest #',esc(L.bl))}${f('Shipper &amp; commodity',esc(L.shipper))}</div>
  <div class="sec">I certify these entries are true and correct.</div>${L.sig?`<img class="sig" src="${L.sig}" alt="">`:'<div class="f" style="width:50%">&nbsp;</div>'}<div style="font-size:9px">${esc(L.certAt||'')}${L.editedAfter?' — edited after signing':''}</div>
  ${dv.map(x=>`<div class="sec">DRIVER'S VEHICLE INSPECTION REPORT — ${x.type==='Pre'?'PRE-TRIP':'POST-TRIP'} ${esc(fmtClock(hm2min(x.time)))}</div>
