@@ -144,7 +144,7 @@ body.sheet #back,body.sheet #sheet{display:block}
 
 <script>
 'use strict';
-const VERSION='1.2.0';
+const VERSION='1.2.1';
 const KEY='dailylog.v1';
 const ST={OFF:{n:'Off Duty',a:'OFF'},SB:{n:'Sleeper',a:'SB'},D:{n:'Driving',a:'DR'},ON:{n:'On Duty',a:'ON'}};
 const ORDER=['OFF','SB','D','ON'];
@@ -353,18 +353,19 @@ function openCertify(){const has=!!S.settings.sig;openSheet(`<h2>Sign ${esc(fmtL
 function doCertify(){const sig=cPad.get();if(!sig)return toast('Sign in the white box first');const L=getLog(curDate,true);L.sig=sig;L.certAt=new Date().toLocaleString([], {month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'});L.editedAfter=false;if($('#cSave').checked)S.settings.sig=sig;save();closeSheet();render();toast('Log signed');}
 
 // ---------- STATE MILES (IFTA) ----------
-const legMiles=l=>{const a=num(l.a),b=num(l.b);return a&&b&&b>a?b-a:0;};
+const isManual=l=>l.m!==undefined&&l.m!==null&&l.m!=='';
+const legMiles=l=>{if(isManual(l))return num(l.m);const a=num(l.a),b=num(l.b);return a&&b&&b>a?b-a:0;};
 const fmtOdo=v=>v?Math.round(num(v)).toLocaleString():'';
 function allLegs(){const out=[];Object.keys(S.logs).sort().forEach(d=>(S.logs[d].legs||[]).forEach(l=>out.push({...l,date:d})));return out;}
 function recentStates(){const set=new Set();allLegs().reverse().forEach(l=>set.add(l.st));['NE','IA'].forEach(x=>set.add(x));return[...set].slice(0,6);}
-function legsHTML(d){const L=S.logs[d];const legs=(L&&L.legs)||[];const by={};legs.forEach(l=>by[l.st]=(by[l.st]||0)+legMiles(l));const open=legs.length&&!legs[legs.length-1].b;
+function legsHTML(d){const L=S.logs[d];const legs=(L&&L.legs)||[];const by={};legs.forEach(l=>by[l.st]=(by[l.st]||0)+legMiles(l));const odoLegs=legs.filter(l=>!isManual(l));const lastO=odoLegs[odoLegs.length-1];const open=lastO&&!lastO.b;
  return `<div class="card"><div class="ch"><h3>Miles by state (IFTA)</h3></div>
  ${Object.keys(by).length?`<div class="stats" style="grid-template-columns:repeat(${Math.min(3,Object.keys(by).length)},1fr);margin-bottom:6px">${Object.entries(by).map(([st,m])=>`<div><b>${m.toLocaleString()}</b><span>${esc(st)} miles</span></div>`).join('')}</div>`:''}
- ${legs.length?`<div class="list">${legs.map(l=>`<div class="it" onclick="openLeg('${l.id}')"><span class="pill" style="--c:var(--red)">${esc(l.st)}</span><div class="tx"><b>${fmtOdo(l.a)||'?'} → ${fmtOdo(l.b)||'…'}</b><span>${esc(l.unit||'')}${l.hwy?' · '+esc(l.hwy):''}</span></div>${l.b?`<b>${legMiles(l).toLocaleString()} mi</b>`:'<span class="badge todo">In this state</span>'}</div>`).join('')}</div>`:'<div class="mut tiny">Tap “Start miles” with your odometer when you head out, then “Crossed state line” at each border.</div>'}
- <div class="g2" style="margin-top:10px"><button class="btn ${legs.length?'primary':''}" onclick="openLeg()">${legs.length?'Crossed state line':'+ Start miles'}</button>${open?'<button class="btn" onclick="openLeg(\''+legs[legs.length-1].id+'\',true)">End of day</button>':''}</div></div>`;}
+ ${legs.length?`<div class="list">${legs.map(l=>`<div class="it" onclick="openLeg('${l.id}')"><span class="pill" style="--c:var(--red)">${esc(l.st)}</span><div class="tx"><b>${isManual(l)?'Miles entered':`${fmtOdo(l.a)||'?'} → ${fmtOdo(l.b)||'…'}`}</b><span>${esc(l.unit||'')}${l.hwy?' · '+esc(l.hwy):''}</span></div>${(l.b||isManual(l))?`<b>${legMiles(l).toLocaleString()} mi</b>`:'<span class="badge todo">In this state</span>'}</div>`).join('')}</div>`:'<div class="mut tiny">Tap “Start miles” with your odometer when you head out, then “Crossed state line” at each border. Already know your miles? Use “Enter miles”.</div>'}
+ <div class="g2" style="margin-top:10px"><button class="btn ${odoLegs.length?'primary':''}" onclick="openLeg()">${odoLegs.length?'Crossed state line':'+ Start miles'}</button>${open?'<button class="btn" onclick="openLeg(\''+lastO.id+'\',true)">End of day</button>':'<button class="btn" onclick="openMiles()">✎ Enter miles</button>'}</div>${open?'<button class="btn wide" onclick="openMiles()">✎ Enter miles instead</button>':''}</div>`;}
 let lg=null;
-function openLeg(id,ending){const L=getLog(curDate,true);L.legs=L.legs||[];const ex=id?L.legs.find(x=>x.id===id):null;const prev=L.legs[L.legs.length-1];
- const before=allLegs().filter(l=>l.date<curDate).pop();const rs=recentStates();
+function openLeg(id,ending){const L=getLog(curDate,true);L.legs=L.legs||[];const ex=id?L.legs.find(x=>x.id===id):null;if(ex&&isManual(ex))return openMiles();const prev=L.legs.filter(l=>!isManual(l)).pop();
+ const before=allLegs().filter(l=>l.date<curDate&&!isManual(l)).pop();const rs=recentStates();
  lg=ex?{...ex}:{id:null,st:prev?(rs.find(x=>x!==prev.st)||'IA'):(before?before.st:S.settings.lastState||'NE'),a:prev?(prev.b||''):(L.odoStart||''),b:'',unit:prev?prev.unit:(S.settings.unit||''),hwy:prev?prev.hwy:''};
  const crossing=!ex&&prev;
  openSheet(`<h2>${ex?(ending?'End of day':'Edit state miles'):crossing?'Crossed state line':'Start miles'}</h2>
@@ -376,11 +377,23 @@ function openLeg(id,ending){const L=getLog(curDate,true);L.legs=L.legs||[];const
 function lgSet(x){lg.st=x;let hit=false;document.querySelectorAll('#lgSt .chip').forEach(c=>{const on=c.textContent===x;c.classList.toggle('on',on);if(on)hit=true;});const o=$('#lgOther');if(o)o.value=hit?'':x;}
 function saveLeg(){const a=$('#lgA').value.trim(),b=$('#lgB').value.trim();if(!num(a))return toast('Enter the odometer');if(b&&num(b)<=num(a))return toast('End odometer must be higher than start');
  const L=getLog(curDate,true);L.legs=L.legs||[];Object.assign(lg,{a,b,unit:$('#lgU').value.trim(),hwy:$('#lgH').value.trim()});
- if(lg.id){const i=L.legs.findIndex(x=>x.id===lg.id);L.legs[i]=lg;}else{const prev=L.legs[L.legs.length-1];if(prev&&!prev.b&&num(a)>num(prev.a))prev.b=a;lg.id=uid();L.legs.push(lg);}
+ if(lg.id){const i=L.legs.findIndex(x=>x.id===lg.id);L.legs[i]=lg;}else{const prev=L.legs.filter(l=>!isManual(l)).pop();if(prev&&!prev.b&&num(a)>num(prev.a))prev.b=a;lg.id=uid();L.legs.push(lg);}
  S.settings.lastState=lg.st;if(lg.unit)S.settings.unit=lg.unit;markEdited(L);save();closeSheet();render();toast(lg.b?`${lg.st}: ${legMiles(lg).toLocaleString()} mi`:`Now in ${lg.st}`);}
+function openMiles(){const L=getLog(curDate,true);L.legs=L.legs||[];const man=L.legs.filter(isManual);const rs=recentStates();const sts=[...new Set([...man.map(l=>l.st),...rs.slice(0,2)])];
+ const val=st=>{const l=man.find(x=>x.st===st);return l?l.m:'';};const u=(man[0]&&man[0].unit)||S.settings.unit||'',h=(man[0]&&man[0].hwy)||'';
+ openSheet(`<h2>Enter miles by state</h2><p class="mut tiny">Type the total miles you drove in each state today, however many times you went in and out.</p>
+ <div id="mRows">${sts.map(st=>mRow(st,val(st))).join('')}</div>
+ <label>Add another state</label><select id="mAdd" onchange="if(this.value){$('#mRows').insertAdjacentHTML('beforeend',mRow(this.value,''));this.value='';}"><option value="">Pick a state…</option>${STATES.map(x=>`<option>${x}</option>`).join('')}</select>
+ <div class="g2"><label>Truck #<input id="mU" value="${esc(u)}"></label><label>Highways<input id="mH" value="${esc(h)}" placeholder="US-30, I-29"></label></div>
+ <div class="actions"><button class="btn" onclick="closeSheet(true)">Cancel</button><button class="btn primary" onclick="saveMiles()">Save</button></div>`,()=>{const i=$('#mRows input');if(i&&!i.value)i.focus();});}
+function mRow(st,v){return `<label>${esc(st)} miles<input data-st="${esc(st)}" inputmode="decimal" value="${esc(v)}"></label>`;}
+function saveMiles(){const L=getLog(curDate,true);const old=L.legs.filter(isManual);const unit=$('#mU').value.trim(),hwy=$('#mH').value.trim();const add=[];
+ document.querySelectorAll('#mRows input').forEach(i=>{const m=num(i.value);if(m>0)add.push({id:uid(),st:i.dataset.st,m:String(m),a:'',b:'',unit,hwy});});
+ L.legs=L.legs.filter(l=>!isManual(l)).concat(add);if(unit)S.settings.unit=unit;markEdited(L);save();closeSheet();render();
+ toast(add.length?add.map(l=>`${l.st} ${num(l.m).toLocaleString()} mi`).join(' · '):'Miles cleared','Undo',()=>{L.legs=L.legs.filter(l=>!isManual(l)).concat(old);save();render();});}
 function delLeg(){const L=S.logs[curDate];const i=L.legs.findIndex(x=>x.id===lg.id);const[gone]=L.legs.splice(i,1);markEdited(L);save();closeSheet();render();toast('State miles deleted','Undo',()=>{L.legs.splice(i,0,gone);save();render();});}
 function csvIfta(){const rows=[['Date','Truck','State','Highways','Begin odometer','End odometer','Miles']];const tot={};
- allLegs().forEach(l=>{const m=legMiles(l);tot[l.st]=(tot[l.st]||0)+m;rows.push([l.date,l.unit,l.st,l.hwy,l.a,l.b,l.b?m:'open']);});
+ allLegs().forEach(l=>{const m=legMiles(l);tot[l.st]=(tot[l.st]||0)+m;rows.push([l.date,l.unit,l.st,l.hwy,isManual(l)?'':l.a,isManual(l)?'':l.b,(l.b||isManual(l))?m:'open']);});
  rows.push([]);rows.push(['','','Totals by state']);Object.entries(tot).sort().forEach(([st,m])=>rows.push(['','',st,'','','',m]));
  share(new Blob([csv(rows)],{type:'text/csv'}),`ifta-state-miles-${todayStr()}.csv`);}
 
@@ -519,7 +532,7 @@ function printPage(d){const L=S.logs[d]||{};const s=S.settings;const ev=dayEvent
  ${gridSVG(d,true)}
  <div class="sec">REMARKS — place reported, released, and each change of duty status</div>
  <table><tr><th>Time</th><th>Status</th><th>Location</th><th>Note</th></tr>${ev.map(e=>`<tr><td>${fmtClock(e.t)}</td><td>${ST[e.s].n}</td><td>${esc(e.loc)}</td><td>${esc(e.note)}${e.carry?'(carried over)':''}</td></tr>`).join('')}</table>
- ${(L.legs||[]).length?`<div class="sec">MILES BY STATE (IFTA)</div><table><tr><th>State</th><th>Truck</th><th>Highways</th><th>Begin odometer</th><th>End odometer</th><th>Miles</th></tr>${L.legs.map(l=>`<tr><td>${esc(l.st)}</td><td>${esc(l.unit)}</td><td>${esc(l.hwy)}</td><td>${esc(fmtOdo(l.a))}</td><td>${esc(fmtOdo(l.b))}</td><td>${l.b?legMiles(l):''}</td></tr>`).join('')}</table>`:''}
+ ${(L.legs||[]).length?`<div class="sec">MILES BY STATE (IFTA)</div><table><tr><th>State</th><th>Truck</th><th>Highways</th><th>Begin odometer</th><th>End odometer</th><th>Miles</th></tr>${L.legs.map(l=>`<tr><td>${esc(l.st)}</td><td>${esc(l.unit)}</td><td>${esc(l.hwy)}</td><td>${esc(fmtOdo(l.a))}</td><td>${esc(fmtOdo(l.b))}</td><td>${(l.b||isManual(l))?legMiles(l):''}</td></tr>`).join('')}</table>`:''}
  <div class="hd">${f('Shipping documents — B/L or manifest #',esc(L.bl))}${f('Shipper &amp; commodity',esc(L.shipper))}</div>
  <div class="sec">I certify these entries are true and correct.</div>${L.sig?`<img class="sig" src="${L.sig}" alt="">`:'<div class="f" style="width:50%">&nbsp;</div>'}<div style="font-size:9px">${esc(L.certAt||'')}${L.editedAfter?' — edited after signing':''}</div>
  ${dv.map(x=>`<div class="sec">DRIVER'S VEHICLE INSPECTION REPORT — ${x.type==='Pre'?'PRE-TRIP':'POST-TRIP'} ${esc(fmtClock(hm2min(x.time)))}</div>

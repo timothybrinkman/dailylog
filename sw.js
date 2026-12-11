@@ -1,5 +1,5 @@
 // Bump CACHE when you change any file so installed phones pick up the update.
-const CACHE = 'dailylog-v1.2.0';
+const CACHE = 'dailylog-v1.2.1';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
